@@ -22,6 +22,9 @@ from numpy.typing import NDArray
 
 from .separation import sep_c
 
+# The contact-point search widens its bracket at most to 2**MAX_BRACKET_DOUBLINGS times the initial one.
+MAX_BRACKET_DOUBLINGS = 10
+
 
 @njit
 def find_contact_point(k: float, point: int, c: NDArray):
@@ -60,7 +63,14 @@ def find_contact_point(k: float, point: int, c: NDArray):
     speed = sqrt(c[0, 1] ** 2 + c[1, 1] ** 2)
 
     t0 = 0.0
+    # The bracket starts at 2/speed from the expansion point, which is about the outer contact
+    # of a central transit with k = 1, and is doubled until it contains the contact point. A
+    # longer event (k > 1, or a small a/Rs) is otherwise left outside the bracket.
     t2 = s*2.0/speed
+    i = 0
+    while sep_c(t2, c) < zt and i < MAX_BRACKET_DOUBLINGS:
+        t2 *= 2.0
+        i += 1
     t1 = 0.5*t2
 
     z0 = sep_c(t0, c) - zt
@@ -68,7 +78,7 @@ def find_contact_point(k: float, point: int, c: NDArray):
 
     i = 0
     while abs(t2 - t0) > 1e-6 and i < 100:
-        if z0*z1 < 0.0:
+        if z0*z1 <= 0.0:
             t1, t2 = 0.5*(t0 + t1), t1
             z1 = sep_c(t1, c) - zt
         else:

@@ -4,6 +4,16 @@ All notable changes to MeepMeep are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.2] - 2026-12-20
+
+### Fixed
+- `find_contact_point`, and with it `bounding_box` and the duration functions,
+  returning a time about `2 / speed` from the expansion point for longer
+  events, such as an eclipse with a radius ratio above one. The search bracket
+  is now widened until it contains the contact point (numba and JAX backends).
+- `find_contact_point` returning the end of its search bracket when a
+  bisection midpoint fell exactly on the contact point.
+
 ## [1.2.1] - 2026-10-02
 
 ### Changed

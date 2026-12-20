@@ -39,6 +39,9 @@ from jax import lax
 from ._common import horner, working_dtype
 from .point3d import sep_c
 
+# As in the numba backend.
+MAX_BRACKET_DOUBLINGS = 10
+
 
 def _contact_setup(point):
     """Search direction and the target separation ``z0 + zk * k`` for a contact point."""
@@ -59,7 +62,10 @@ def _contact_bisect(k, point, c):
     zt = z0 + zk * k
     speed = jnp.sqrt(c[0, 1] ** 2 + c[1, 1] ** 2)
     t0 = jnp.zeros_like(speed)
-    t2 = s * 2.0 / speed
+    # Double the bracket until it contains the contact point, as in the numba search.
+    t2, _ = lax.while_loop(lambda state: (sep_c(state[0], c) < zt) & (state[1] < MAX_BRACKET_DOUBLINGS),
+                           lambda state: (state[0] * 2.0, state[1] + 1),
+                           (s * 2.0 / speed, 0))
     t1 = 0.5 * t2
     za = sep_c(t0, c) - zt
     zb = sep_c(t1, c) - zt
@@ -70,7 +76,7 @@ def _contact_bisect(k, point, c):
 
     def body(state):
         t0, t1, t2, za, zb, j = state
-        straddles = za * zb < 0.0
+        straddles = za * zb <= 0.0
         t1_l, t2_l = 0.5 * (t0 + t1), t1
         t0_r, t1_r = t1, 0.5 * (t1 + t2)
         t0n = jnp.where(straddles, t0, t0_r)

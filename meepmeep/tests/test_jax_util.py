@@ -41,6 +41,17 @@ def test_contact_point_matches_numba(name, point):
 
 
 @pytest.mark.parametrize("name", TRANSITING)
+@pytest.mark.parametrize("k", [1.1, 2.0, 5.0, 10.0])
+@pytest.mark.parametrize("point", [1, 4])
+def test_contact_point_matches_numba_for_large_radius_ratios(name, k, point):
+    """The bracket widening is replicated step by step, as the bisection is."""
+    c = _coeffs(name)
+    t = float(jax3d.find_contact_point(k, point, c))
+    assert_allclose(t, numba3d.find_contact_point(k, point, c), rtol=0, atol=1e-12)
+    assert_allclose(float(jax3d.sep_c(t, c)), 1.0 + k, atol=1e-4)
+
+
+@pytest.mark.parametrize("name", TRANSITING)
 @pytest.mark.parametrize("fn", ["t14", "t23", "t12", "t34", "t1", "t4"])
 def test_durations_match_numba(name, fn):
     c = _coeffs(name)

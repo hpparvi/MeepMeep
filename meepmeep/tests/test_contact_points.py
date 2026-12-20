@@ -162,5 +162,88 @@ class TestFindZMin:
         assert_allclose(z_min, pars["a"] * np.cos(pars["i"]), rtol=1e-6)
 
 
+class TestLargeRadiusRatio:
+    """Contact points of an eclipse by a body larger than the star.
+
+    The contact-point search used to stop at ``2 / speed`` from the expansion point, about the
+    outer contact of a central eclipse with ``k = 1``, and returned that limit for anything
+    longer (PyTransit issue #164).
+    """
+    KS = [1.1, 1.5, 2.0, 3.0, 5.0, 10.0]
+
+    @pytest.mark.parametrize("k", KS)
+    @pytest.mark.parametrize("point", [1, 4])
+    @pytest.mark.parametrize("name", ["circular", "eccentric", "high_e", "edge_on"])
+    def test_separation_at_outer_contact(self, backend, test_orbital_params, name, k, point):
+        solve, util = backend
+        c = solve(0.0, **test_orbital_params[name])
+        t = util.find_contact_point(k, point, c)
+        assert (t < 0.0) if point == 1 else (t > 0.0)
+        assert_allclose(util.sep_c(t, c), 1.0 + k, atol=1e-4)
+
+    @pytest.mark.parametrize("k", [1.1, 1.5, 2.0, 3.0])
+    def test_central_circular_contact_times(self, backend, k):
+        """For a central circular eclipse the outer contacts are at -+ p/(2 pi) arcsin((1 + k)/a)."""
+        solve, util = backend
+        p, a = 10.0, 10.0
+        c = solve(0.0, p, a, 0.5 * np.pi, 0.0, 0.0)
+        t4 = p / (2.0 * np.pi) * np.arcsin((1.0 + k) / a)
+        assert_allclose(util.bounding_box(k, c), (-t4, t4), rtol=2e-3)
+        assert_allclose(util.t14(k, c), 2.0 * t4, rtol=2e-3)
+
+    def test_duration_grows_with_radius_ratio(self, backend, orbit_case):
+        solve, util = backend
+        c = solve(0.0, **orbit_case)
+        durations = [util.t14(k, c) for k in [0.5, 0.9, 1.0] + self.KS]
+        assert np.all(np.diff(durations) > 0.0)
+
+    @pytest.mark.parametrize("a", [2.5, 3.0, 5.0, 10.0, 25.0])
+    @pytest.mark.parametrize("e, w", [(0.0, 0.0), (0.3, 0.5), (0.6, 2.0), (0.9, 4.0)])
+    def test_search_brackets_the_contact(self, backend, a, e, w):
+        """The search finds a contact for any radius ratio and impact parameter."""
+        solve, util = backend
+        for b in [0.0, 0.5, 1.0, 2.0]:
+            cos_i = b / a * (1.0 + e * np.sin(w)) / (1.0 - e ** 2)
+            if cos_i >= 1.0:   # no orbit has this impact parameter
+                continue
+            c = solve(0.0, 10.0, a, np.arccos(cos_i), e, w)
+            for k in self.KS:
+                for point in (1, 4):
+                    t = util.find_contact_point(k, point, c)
+                    assert_allclose(util.sep_c(t, c), 1.0 + k, atol=1e-4, err_msg=f"b={b}, k={k}, point={point}")
+
+    def test_midpoint_exactly_at_the_contact(self, backend):
+        """A bisection midpoint that lands exactly on the contact must end the search there.
+
+        For a central circular orbit with a = 3 the Taylor separation at 3/speed is exactly 2.5.
+        """
+        solve, util = backend
+        c = solve(0.0, 10.0, 3.0, 0.5 * np.pi, 0.0, 0.0)
+        t1, t4 = util.bounding_box(1.5, c)
+        assert_allclose([util.sep_c(t1, c), util.sep_c(t4, c)], 2.5, atol=1e-5)
+        assert_allclose([t1, t4], [-3.0 / np.hypot(c[0, 1], c[1, 1]), 3.0 / np.hypot(c[0, 1], c[1, 1])], atol=ATOL)
+
+    @pytest.mark.parametrize("point", [1, 2, 3, 4, 12])
+    def test_small_radius_ratio_is_unchanged(self, backend, orbit_case, point):
+        """Widening the bracket must not change a search that already bracketed its contact."""
+        solve, util = backend
+        c = solve(0.0, **orbit_case)
+        speed = np.hypot(c[0, 1], c[1, 1])
+        s, zt = (-1.0 if point in (1, 2, 12) else 1.0), {1: 1 + K, 4: 1 + K, 2: 1 - K, 3: 1 - K, 12: 1.0}[point]
+        t0, t2 = 0.0, s * 2.0 / speed
+        t1 = 0.5 * t2
+        z0, z1 = util.sep_c(t0, c) - zt, util.sep_c(t1, c) - zt
+        j = 0
+        while abs(t2 - t0) > 1e-6 and j < 100:
+            if z0 * z1 < 0.0:
+                t1, t2 = 0.5 * (t0 + t1), t1
+                z1 = util.sep_c(t1, c) - zt
+            else:
+                t0, t1 = t1, 0.5 * (t1 + t2)
+                z0, z1 = z1, util.sep_c(t1, c) - zt
+            j += 1
+        assert util.find_contact_point(K, point, c) == t1
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
